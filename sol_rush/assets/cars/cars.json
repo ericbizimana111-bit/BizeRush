@@ -1,0 +1,35 @@
+{
+ "veloce": {
+  "id": "veloce",
+  "wheelR": 0.364,
+  "hubX": 0.8344,
+  "hubY": 0.364,
+  "hubZf": 1.1554,
+  "hubZr": -1.2447,
+  "width": 2.174,
+  "height": 1.262,
+  "length": 4.5
+ },
+ "toro": {
+  "id": "toro",
+  "wheelR": 0.3314,
+  "hubX": 0.8501,
+  "hubY": 0.3314,
+  "hubZf": 1.1257,
+  "hubZr": -1.328,
+  "width": 2.221,
+  "height": 1.359,
+  "length": 4.5
+ },
+ "corsa": {
+  "id": "corsa",
+  "wheelR": 0.3532,
+  "hubX": 0.8881,
+  "hubY": 0.3532,
+  "hubZf": 1.2355,
+  "hubZr": -1.3153,
+  "width": 2.267,
+  "height": 1.448,
+  "length": 4.5
+ }
+}

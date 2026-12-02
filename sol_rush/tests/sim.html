@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<!-- Headless regression test: generates every level's track and simulates the
+     full 3-car race with an AI driving your car. Run via play.bat then open
+     http://localhost:8765/tests/sim.html  (add ?skill=0.5 to change your driver) -->
+<html><head><meta charset="utf-8"><title>running</title>
+<style>body{font:14px system-ui;margin:20px;background:#111;color:#eee}td,th{border:1px solid #444;padding:4px 8px;text-align:right}.bad{background:#622}.ok{background:#1f3b24}</style>
+<script type="importmap">{"imports":{"three":"../lib/three.module.min.js","three/addons/":"../lib/addons/"}}</script></head>
+<body><h2>Sol Rush — full-race simulation</h2><div id="out">running…</div>
+<script type="module">
+import '../js/engine/util.js'; import '../js/engine/physics.js'; import '../js/engine/race.js'; import '../js/engine/combat.js';
+import { Track } from '../js/track.js';
+import { layoutPickups } from '../js/pickups.js';
+import { REGIONS, EVENTS, Save } from '../js/data.js';
+import { trackOpts, rivalDefs } from '../js/levels.js';
+const skill = +(new URLSearchParams(location.search).get('skill') || 0.75);
+const rows = []; let fails = 0; const res = [];
+for (const ev of EVENTS) {
+  const t0 = performance.now();
+  let tr; try { tr = new Track(trackOpts(ev)); } catch (e) { fails++; rows.push(`<tr class="bad"><td>${ev.id}</td><td colspan=12>${e.message}</td></tr>`); res.push({ id: ev.id, err: e.message }); continue; }
+  const tb = performance.now() - t0;
+  const pickups = layoutPickups(tr, ev.pickups, HR.U.rng(HR.U.hash(ev.id + 'pk')));
+  const race = new HR.Race(tr, { id: ev.id, laps: ev.laps || 1, diff: ev.diff }, 'veloce', Save.stats('veloce'), rivalDefs(ev, 'veloce', 0), { band: ev.band, pickups, weapons: true, combat: { playerDamage: 0.75, aiAim: 0.6 } });
+  const drv = new HR.AI.Driver(race.player, skill, HR.U.rng(3));
+  const inp = {}; let t = 0, nan = false, maxKmh = 0, air = 0, minGap = 9, maxGap = -9, recovers = 0, dy = 0;
+  race.state = 'racing';
+  while (t < 600 && race.state !== 'finished') {
+    Object.assign(inp, drv.control(1 / 60, race)); inp.throttle = 1; race.update(1 / 60, inp);
+    for (const e of race.events) if (e.type === 'recover') recovers++;
+    race.events.length = 0; t += 1 / 60;
+    for (const c of race.cars) {
+      if (!isFinite(c.x + c.y + c.z + c.vx + c.vz)) nan = true;
+      if (!c.grounded) air++;
+      // tyre contact: distance between the car and the drawn road surface under it
+      const g = c.y - (c.q.y + tr.surfaceY(c.q.lat)); minGap = Math.min(minGap, g); maxGap = Math.max(maxGap, g);
+    }
+    maxKmh = Math.max(maxKmh, race.player.speed * 4.5);
+  }
+  const order = race.finalResults(), place = order.findIndex((o) => o.car === race.player) + 1;
+  const aiWalls = race.cars.filter((c) => !c.isPlayer).reduce((a, c) => a + c.stat.walls, 0) / (race.cars.length - 1);
+  const ok = race.state === 'finished' && !nan && race.cars.length === 3 && air === 0 && minGap > -0.02 && maxGap < 0.05;
+  if (!ok) fails++;
+  const pk = { red: 0, yellow: 0, green: 0, super: 0, gun: 0, repair: 0 }; for (const p of pickups) pk[p.kind]++;
+  const r = { id: ev.id, L: Math.round(tr.L), laps: race.laps, time: Math.round(race.raceTime), place, maxKmh: Math.round(maxKmh), walls: race.player.stat.walls, aiWalls: +aiWalls.toFixed(1),
+    pickups: race.player.stat.pickups, nitroGot: +race.player.stat.nitroGot.toFixed(2), drift: Math.round(race.player.stat.drift), recovers, air, gap: [+minGap.toFixed(3), +maxGap.toFixed(3)], pk, ok,
+    gaps: order.map((o) => +(o.time - order[0].time).toFixed(1)), takedowns: race.cars.reduce((a, c) => a + c.stat.takedowns, 0), wrecks: race.cars.map((c) => c.stat.wrecks).join('/') };
+  res.push(r);
+  rows.push(`<tr class="${ok ? 'ok' : 'bad'}"><td>${ev.id}</td><td>${ev.name}</td><td>${r.L} m ×${r.laps}</td><td>${tb.toFixed(0)} ms</td><td>${race.state}</td><td>${race.raceTime.toFixed(1)} s</td><td>${place}/${race.cars.length}</td><td>${r.gaps.join(' / ')}</td><td>${r.maxKmh}</td><td>${r.walls}</td><td>${r.aiWalls}</td><td>${JSON.stringify(pk)}</td><td>${r.pickups}</td><td>${air}</td><td>${r.gap.join('..')}</td><td>${nan ? 'NaN!' : 'ok'}</td><td>${r.takedowns} (${r.wrecks})</td></tr>`);
+}
+document.getElementById('out').innerHTML = `<p><b>${fails ? fails + ' FAILED' : 'ALL PASSED'}</b> (your driver skill ${skill})</p><table><tr><th>id</th><th>level</th><th>length</th><th>gen</th><th>state</th><th>time</th><th>place</th><th>gaps s</th><th>max km/h</th><th>walls</th><th>AI walls</th><th>pickups placed</th><th>taken</th><th>air frames</th><th>tyre gap m</th><th>NaN</th><th>takedowns (wrecks you/R1/R2)</th></tr>${rows.join('')}</table>`;
+window.RESULTS = res;
+document.title = fails ? 'FAIL' : 'PASS';
+</script></body></html>

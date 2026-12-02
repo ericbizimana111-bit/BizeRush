@@ -1,0 +1,44 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>world check</title>
+<style>body{margin:0}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../lib/three.module.min.js","three/addons/":"../lib/addons/"}}</script></head>
+<body><script type="module">
+import * as THREE from 'three';
+import '../js/engine/util.js';
+import '../js/engine/physics.js';
+import '../js/engine/race.js';   // world.html renders the starting grid (HR.Race.gridSlots)
+import { Track } from '../js/track.js';
+import { World } from '../js/world.js';
+import { REGIONS, EVENTS } from '../js/data.js';
+import { loadCars, CarModel } from '../js/car.js';
+const q = new URLSearchParams(location.search);
+const ev = EVENTS.find((e) => e.id === (q.get('ev') || 'L1'));
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); document.body.appendChild(r.domElement);
+r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+const t0 = performance.now();
+const track = new Track({ seed: HR.U.hash(ev.id), closed: ev.type === 'circuit', length: ev.length, radius: ev.radius, hills: REGIONS[ev.region].hills });
+const t1 = performance.now();
+const world = new World(r, track, REGIONS[ev.region], q.get('q') || 'high', HR.U.hash(ev.id));
+const t2 = performance.now();
+await loadCars('../assets/cars/');
+const s = +(q.get('s') || (track.closed ? 30 : track.startS + 40));
+const cars = [];
+for (let k = 0; k < 4; k++) {
+  const ss = s + 14 + Math.floor(k / 2) * 12, lat = (k % 2 ? 1 : -1) * 3.2;
+  const p = track.pointAt(ss, lat), h = track.headingAt(ss);
+  const m = new CarModel(['veloce', 'corsa', 'toro'][k % 3], k); world.scene.add(m.root);
+  m.update({ x: p.x, y: p.y, z: p.z, h, vF: 0, latAcc: 0, steerVis: 0, wheelF: 0, wheelR: 0, grounded: true }, 0.016);
+}
+const p = track.pointAt(s, 3.2), h = track.headingAt(s);
+const car = new CarModel('veloce', 0); world.scene.add(car.root);
+car.update({ x: p.x, y: p.y, z: p.z, h, vF: 0, latAcc: 0, steerVis: 0, wheelF: 0, wheelR: 0, grounded: true }, 0.016);
+const cam = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.3, 4000);
+const view = q.get('v') || 'chase';
+if (view === 'chase') { cam.position.set(p.x - Math.sin(h) * 6.3, p.y + 2.0, p.z - Math.cos(h) * 6.3); cam.lookAt(p.x + Math.sin(h) * 4, p.y + 1.0, p.z + Math.cos(h) * 4); }
+else if (view === 'aerial') { cam.position.set(p.x - Math.sin(h) * 60 + 40, p.y + 45, p.z - Math.cos(h) * 60); cam.lookAt(p.x + Math.sin(h) * 80, p.y, p.z + Math.cos(h) * 80); }
+else { cam.position.set(p.x + Math.cos(h) * 7, p.y + 1.2, p.z - Math.sin(h) * 7); cam.lookAt(p.x, p.y + 0.8, p.z); }
+world.update(cam, p, 0, 0);
+r.render(world.scene, cam); r.render(world.scene, cam);
+const info = r.info.render;
+document.title = 'READY';
+console.warn(`INFO track ${track.L.toFixed(0)}m build track ${(t1 - t0).toFixed(0)}ms world ${(t2 - t1).toFixed(0)}ms calls ${info.calls} tris ${info.triangles}`);
+</script></body></html>

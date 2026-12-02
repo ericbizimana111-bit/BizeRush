@@ -1,0 +1,19 @@
+Start testing: Dec 02 06:56 CAT
+----------------------------------------------------------
+1/1 Testing: sol_rush_engine_tests
+1/1 Test: sol_rush_engine_tests
+Command: "/home/bizimana-eric/Projects/racing_game/sol_rush/build/sol_rush_engine_tests"
+Directory: /home/bizimana-eric/Projects/racing_game/sol_rush/build
+"sol_rush_engine_tests" start time: Dec 02 06:56 CAT
+Output:
+----------------------------------------------------------
+Native racing engine checks passed for all 12 tracks.
+<end of output>
+Test time =   0.02 sec
+----------------------------------------------------------
+Test Passed.
+"sol_rush_engine_tests" end time: Dec 02 06:56 CAT
+"sol_rush_engine_tests" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Dec 02 06:56 CAT

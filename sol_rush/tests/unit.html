@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<!-- Gameplay rule checks (no rendering): nitro bottles, nitro limits, drift ->
+     nitro reward + cap, special boost, countdown, positions, recovery, grid.
+     Run via play.bat then open http://localhost:8765/tests/unit.html -->
+<html><head><meta charset="utf-8"><title>running</title>
+<style>body{font:14px system-ui;margin:20px;background:#111;color:#eee}.f{color:#ff6b6b}.p{color:#7bdc5a}</style>
+<script type="importmap">{"imports":{"three":"../lib/three.module.min.js","three/addons/":"../lib/addons/"}}</script></head>
+<body><h2>Sol Rush — gameplay rules</h2><div id="out"></div>
+<script type="module">
+import '../js/engine/util.js'; import '../js/engine/physics.js'; import '../js/engine/race.js'; import '../js/engine/combat.js';
+import { Track } from '../js/track.js';
+import { layoutPickups, PICKUP } from '../js/pickups.js';
+import { EVENTS, Save, DIFFICULTY, ACHIEVEMENTS } from '../js/data.js';
+import { trackOpts, rivalDefs, raceTuning } from '../js/levels.js';
+import { Recorder, timeAt, SPLIT } from '../js/ghost.js';
+const res = []; let fails = 0;
+const check = (name, ok, extra = '') => { res.push({ name, ok, extra: String(extra) }); if (!ok) fails++; };
+const ev = EVENTS[0], tr = new Track(trackOpts(ev));
+const mk = (pickups = []) => new HR.Race(tr, { id: ev.id, laps: 3, diff: ev.diff }, 'veloce', Save.stats('veloce'), rivalDefs(ev, 'veloce', 0), { band: 0, pickups });
+const step = (race, sec, inp = {}) => { for (let t = 0; t < sec; t += 1 / 60) { race.update(1 / 60, Object.assign({ steer: 0, brake: 0, throttle: 1 }, inp)); race.events.length = 0; } };
+const go = (race) => { step(race, 0.3); step(race, 3.7); return race; };   // intro + countdown
+
+// three distinct cars
+{ const r = mk(); check('exactly 3 cars (you + 2 rivals)', r.cars.length === 3 && r.cars.filter((c) => c.isPlayer).length === 1);
+  const rv = rivalDefs(ev, 'veloce', 0); check('rivals: different models and paints from you and each other', rv[0].def !== 'veloce' && rv[1].def !== 'veloce' && rv[0].def !== rv[1].def && rv[0].color !== 0 && rv[0].color !== rv[1].color, JSON.stringify(rv.map((x) => [x.def, x.color]))); }
+// countdown: nobody moves before GO
+{ const r = mk(); const p0 = r.cars.map((c) => [c.x, c.z]); step(r, 0.3); let moved = false, sawGo = false, counts = [];
+  for (let t = 0; t < 3.8; t += 1 / 60) { r.update(1 / 60, { steer: 1, brake: 0, throttle: 1 }); for (const e of r.events) { if (e.type === 'count') counts.push(e.data); if (e.type === 'go') sawGo = true; } r.events.length = 0; if (r.state === 'countdown') moved ||= r.cars.some((c, i) => Math.hypot(c.x - p0[i][0], c.z - p0[i][1]) > 0.01); }
+  check('countdown 3 → 2 → 1 → GO', counts.join() === '3,2,1' && sawGo, counts.join() + ' go=' + sawGo);
+  check('cars stay on the grid until GO', !moved);
+  step(r, 2); check('race begins after GO (cars move)', r.cars.every((c) => c.speed > 5), r.cars.map((c) => c.speed.toFixed(1)).join('/')); }
+// nitro bottles
+for (const [kind, want] of [['red', 0.1], ['yellow', 0.25], ['green', 0.5]]) {
+  const r = go(mk()), p = r.player;
+  const it = { kind, s: p.q.s + 3, lat: p.q.lat, takenUntil: -1 }; tr.items = [it]; p.nitro = 0.2;
+  step(r, 0.25);
+  check(`${kind} bottle gives +${want * 100}% nitro`, Math.abs(p.nitro - 0.2 - want) < 0.02 || (p.boostLevel === 0 && Math.abs(p.nitro - 0.2 - want) < 0.03), p.nitro.toFixed(3));
+  check(`${kind} bottle disappears, then respawns`, it.takenUntil > r.raceTime && it.takenUntil - r.raceTime <= PICKUP[kind].respawn);
+}
+check('red < yellow < green', PICKUP.red.nitro < PICKUP.yellow.nitro && PICKUP.yellow.nitro < PICKUP.green.nitro);
+{ const r = go(mk()), p = r.player; p.nitro = 0.95; tr.items = [{ kind: 'green', s: p.q.s + 3, lat: p.q.lat, takenUntil: -1 }]; step(r, 0.25);
+  check('nitro never exceeds 100%', p.nitro <= 1 && p.nitro > 0.99, p.nitro); tr.items = [];
+  p.nitro = 0.05; p.boostLevel = 1; step(r, 3); check('nitro never goes negative (boost ends when empty)', p.nitro === 0 && p.boostLevel === 0, p.nitro + ' L' + p.boostLevel);
+  p.nitro = 0.05; r.update(1 / 60, { steer: 0, brake: 0, throttle: 1, nitroTap: true }); check('nitro cannot start when (nearly) empty', p.boostLevel === 0); }
+// nitro activation: more speed, still steerable
+{ const a = go(mk()), b = go(mk()); step(a, 3); step(b, 3); b.player.nitro = 1; b.update(1 / 60, { steer: 0, brake: 0, throttle: 1, nitroTap: true }); step(a, 2.5); step(b, 2.5);
+  check('nitro increases speed', b.player.speed > a.player.speed + 5, `${(a.player.speed * 4.5).toFixed(0)} → ${(b.player.speed * 4.5).toFixed(0)} km/h`);
+  check('nitro consumes the meter', b.player.nitro < 1); }
+// drift -> nitro, rewarded and capped (on a very wide test road so walls never interfere)
+const wide = new Track({ seed: 5, closed: false, length: 3000, turn: 0.01, hills: 0, roadHalf: 50 });
+const mkW = () => new HR.Race(wide, { id: 'w', laps: 1, diff: 0 }, 'veloce', Save.stats('veloce'), rivalDefs(ev, 'veloce', 0), { band: 0, pickups: [] });
+{ const r = go(mkW()), p = r.player;
+  step(r, 2.5); p.nitro = 0;
+  r.update(1 / 60, { steer: 1, brake: 0, throttle: 1, brakeTap: true }); r.events.length = 0;
+  check('drift starts with DRIFT tap while turning', p.drift);
+  let got = [], t = 0; while (p.drift && t < 2.2) { r.update(1 / 60, { steer: 1, brake: 0, throttle: 1 }); for (const e of r.events) if (e.type === 'driftEnd') got.push(e.data); r.events.length = 0; t += 1 / 60; }
+  const during = p.nitro;
+  for (let k = 0; k < 20; k++) { r.update(1 / 60, { steer: 0, brake: 0, throttle: 1 }); for (const e of r.events) if (e.type === 'driftEnd') got.push(e.data); r.events.length = 0; }
+  check('drifting charges nitro', during > 0.05, during.toFixed(3));
+  check('clean drift exit pays a tiered bonus', got.length === 1 && got[0].nitro > during - 0.01, JSON.stringify(got[0] && { tier: got[0].tier, nitro: +got[0].nitro.toFixed(2), dist: Math.round(got[0].dist) }));
+  // an endless drift can't fill the tank
+  const r2 = go(mkW()), q = r2.player; step(r2, 2.5); q.nitro = 0; r2.update(1 / 60, { steer: 1, brake: 0, throttle: 1, brakeTap: true });
+  for (let k = 0; k < 60 * 12; k++) { r2.update(1 / 60, { steer: 1, brake: 0, throttle: 1 }); r2.events.length = 0; }
+  check('one continuous drift is capped', q.nitro <= HR.CarSim.DRIFT_CAP + 0.16 + 1e-6, q.nitro.toFixed(3) + (q.drift ? ' (still drifting)' : ' (ended)')); }
+// special boost
+{ const r = go(mk()), p = r.player; step(r, 4); const vA = p.topSpeed; tr.items = [{ kind: 'super', s: p.q.s + 3, lat: p.q.lat, takenUntil: -1 }];
+  const evs = []; for (let t = 0; t < 7; t += 1 / 60) { r.update(1 / 60, { steer: 0, brake: 0, throttle: 1 }); for (const e of r.events) evs.push(e.type); r.events.length = 0; if (t > 0.5 && t < 0.6) var vB = p.topSpeed; }
+  check('special boost raises top speed', vB > vA * 1.2, `${vA.toFixed(1)} → ${vB.toFixed(1)}`);
+  check('special boost expires by itself', p.superT === 0 && evs.includes('super') && evs.includes('superEnd')); tr.items = []; }
+// positions are live, not hard-coded
+{ const r = go(mk()), p = r.player; step(r, 1); const a = r.playerPlace; for (const c of r.cars) if (!c.isPlayer) c.prog = p.prog - 50; check('position follows real race progress', a === 3 && r.playerPlace === 1, `${a} → ${r.playerPlace}`); }
+// recovery
+{ const r = go(mk()), p = r.player; step(r, 2); p.h += Math.PI; p.vx = p.vz = 0; let rec = false;
+  for (let t = 0; t < 5; t += 1 / 60) { r.update(1 / 60, { steer: 0, brake: 0, throttle: 0 }); rec ||= r.events.some((e) => e.type === 'recover'); r.events.length = 0; }
+  check('a stuck / backwards car is put back on track', rec && Math.abs(HR.U.wrapAngle(p.h - p.q.heading)) < 0.3); }
+// time trial: a solo race (no rivals) runs, and the recorder's splits give a sane live delta
+{ const r = go(new HR.Race(wide, { id: 'w', laps: 1, diff: 0 }, 'veloce', Save.stats('veloce'), [], { band: 0, pickups: [] })), p = r.player;
+  check('time trial: only your car, on the centre line', r.cars.length === 1 && Math.abs(p.q.lat) < 0.5);
+  const rec = new Recorder(p.prog);
+  for (let t = 0; t < 8; t += 1 / 60) { r.update(1 / 60, { steer: 0, brake: 0, throttle: 1 }); r.events.length = 0; rec.update(r.raceTime, p); }
+  check('time trial: the car drives and splits are recorded', p.speed > 20 && rec.splits.length >= 3 && rec.pos.length > 60 * 4 / 10, `${rec.splits.length} splits, ${rec.pos.length / 4} samples`);
+  const sp = rec.splits, mid = timeAt(sp, SPLIT * 1.5);
+  check('split lookup interpolates between splits', mid > sp[0] && mid < sp[1] && timeAt(sp, 1e9) === null, mid); }
+// difficulty shifts rival skill / pace and pay, in order
+{ const skill = (k) => rivalDefs(ev, 'veloce', 0, DIFFICULTY[k])[0].skill, pace = (k) => raceTuning(EVENTS[3], DIFFICULTY[k]).diff;
+  check('difficulty: EASY < NORMAL < HARD rivals', skill('easy') < skill('normal') && skill('normal') < skill('hard') && pace('easy') < pace('normal') && pace('normal') < pace('hard'),
+    ['easy', 'normal', 'hard'].map((k) => skill(k).toFixed(2) + '/' + pace(k).toFixed(2)).join(' '));
+  check('difficulty: NORMAL leaves rivals unchanged', skill('normal') === rivalDefs(ev, 'veloce', 0)[0].skill);
+  check('achievements: unique ids', new Set(ACHIEVEMENTS.map((a) => a.id)).size === ACHIEVEMENTS.length); }
+// combat: roof gun, damage, wrecks, respawn, repair (engine/combat.js)
+{ const G = HR.Combat.GUN;
+  const mkC = (o = {}) => new HR.Race(wide, { id: 'w', laps: 1, diff: 0 }, 'veloce', Save.stats('veloce'), rivalDefs(ev, 'veloce', 0), Object.assign({ band: 0, pickups: [], weapons: true }, o));
+  // put car c `ahead` metres in front of the player, same lane, same velocity
+  const place = (r, c, ahead, lat) => { const p = r.player, q = wide.pointAt(p.q.s + ahead, lat == null ? p.q.lat : lat);
+    c.x = q.x; c.z = q.z; c.h = p.h; c.vx = p.vx; c.vz = p.vz; wide.project(c.x, c.z, -1, c.q); c.hint = c.q.i; c.prevS = c.q.s; c.prog = c.lap * wide.L + c.q.s; };
+  { const r = go(mkC()), p = r.player; step(r, 1.5);
+    const it = { kind: 'gun', s: p.q.s + 3, lat: p.q.lat, takenUntil: -1 }; wide.items = [it]; let got = false;
+    for (let t = 0; t < 0.3; t += 1 / 60) { r.update(1 / 60, { steer: 0, brake: 0, throttle: 1 }); got ||= r.events.some((e) => e.type === 'gun'); r.events.length = 0; }
+    check('weapon crate mounts a roof gun (with ammo, event for the HUD)', p.gunT > 0 && p.ammo > 0 && p.ammo <= G.ammo && got, `gunT ${p.gunT.toFixed(2)} ammo ${p.ammo}`);
+    wide.items = [];
+    const rv = r.cars.find((c) => !c.isPlayer), other = r.cars.find((c) => !c.isPlayer && c !== rv);
+    place(r, other, -40); place(r, rv, 22); rv.hp = other.hp = 1;             // (it may already have fired at the grid)
+    let shots = 0, hits = 0; const hp0 = rv.hp, ammo0 = p.ammo; r.fx.length = 0;
+    for (let t = 0; t < 1.2; t += 1 / 60) { place(r, rv, 22); r.update(1 / 60, { steer: 0, brake: 0, throttle: 1 }); for (const f of r.fx) if (f.type === 'shot' && f.car === p) { shots++; if (f.hit) hits++; } r.fx.length = 0; r.events.length = 0; }
+    check('armed car fires by itself at the car ahead and damages it', shots >= 6 && hits >= 3 && rv.hp < hp0, `${shots} shots, ${hits} hits, armour ${hp0} → ${rv.hp.toFixed(2)}`);
+    check('the gun never targets the car behind', other.hp === 1 && p.target !== other, other.hp);
+    check('ammo is used up shot by shot', p.ammo === ammo0 - shots || p.gunT === 0, `${ammo0} - ${shots} → ${p.ammo}`); }
+  { const r = go(mkC()), p = r.player, rv = r.cars.find((c) => !c.isPlayer); step(r, 1.5);
+    r.combat.damage(rv, 5, p); const ex = r.fx.some((f) => f.type === 'explode' && f.car === rv), td = r.events.some((e) => e.type === 'takedown' && e.data === rv);
+    r.fx.length = 0; r.events.length = 0;
+    check('armour at zero = the car explodes (takedown credited to the shooter)', rv.wreckT > 0 && rv.hp === 0 && ex && td && p.stat.takedowns === 1 && rv.stat.wrecks === 1);
+    const v0 = rv.speed; let rec = false, resp = false, t = 0;
+    for (; t < HR.Combat.WRECK_TIME - 0.3; t += 1 / 60) { r.update(1 / 60, { steer: 0, brake: 0, throttle: 1 }); rec ||= r.events.some((e) => e.type === 'recover' && e.car === rv); r.events.length = 0; r.fx.length = 0; }
+    check('a wreck rolls to a stop (no throttle) and is not "stuck-recovered"', rv.speed < v0 * 0.2 && !rec && rv.wreckT > 0, `${v0.toFixed(1)} → ${rv.speed.toFixed(1)} m/s`);
+    for (t = 0; t < 1; t += 1 / 60) { r.update(1 / 60, { steer: 0, brake: 0, throttle: 1 }); resp ||= r.fx.some((f) => f.type === 'respawn' && f.car === rv); r.events.length = 0; r.fx.length = 0; }
+    check('after the fire the car is back on the road with full armour', resp && rv.wreckT === 0 && rv.hp === 1 && rv.invulnT > 0 && Math.abs(rv.q.lat) < wide.roadHalf && rv.grounded);
+    check('a freshly respawned car cannot be hit', !r.combat.damage(rv, 0.5, p) && rv.hp === 1);
+    step(r, 1); check('it drives on after the respawn', rv.speed > 12, rv.speed.toFixed(1)); }
+  { const r = go(mkC({ combat: { playerDamage: 0.5 } })), p = r.player; step(r, 1);
+    r.combat.damage(p, 0.2, null); check('difficulty scales the damage the player takes', Math.abs(p.hp - 0.9) < 1e-9, p.hp);
+    p.hp = 0.3; wide.items = [{ kind: 'repair', s: p.q.s + 3, lat: p.q.lat, takenUntil: -1 }]; step(r, 0.3);
+    check('repair kit restores armour', Math.abs(p.hp - 0.8) < 1e-6, p.hp.toFixed(2));
+    p.hp = 1; const kit = { kind: 'repair', s: p.q.s + 3, lat: p.q.lat, takenUntil: -1 }; wide.items = [kit]; step(r, 0.3);
+    check('repair kit is left alone at full armour', kit.takenUntil < 0 && p.hp === 1);
+    p.hp = 0.9; wide.items = [{ kind: 'repair', s: p.q.s + 3, lat: p.q.lat, takenUntil: -1 }]; step(r, 0.3);
+    check('armour never goes above 100%', p.hp === 1, p.hp); wide.items = []; }
+  { const r = go(mkC({ weapons: false })), p = r.player; step(r, 1);
+    wide.items = [{ kind: 'gun', s: p.q.s + 3, lat: p.q.lat, takenUntil: -1 }]; step(r, 0.3);
+    check('weapons OFF: crates do nothing, no combat', p.gunT === 0 && !r.combat && p.hp === 1); wide.items = []; }
+  { const r = go(mkC()), p = r.player; step(r, 1); r.combat.damage(p, 5, r.cars[0]); let w = false, rs = false, boosted = false, h0 = p.h, turned = 0;
+    for (let t = 0; t < HR.Combat.WRECK_TIME + 0.5; t += 1 / 60) {
+      r.update(1 / 60, { steer: 1, brake: 0, throttle: 1, nitroTap: true }); for (const e of r.events) { w ||= e.type === 'wrecked'; rs ||= e.type === 'respawn'; } r.events.length = 0; r.fx.length = 0;
+      if (!rs) { boosted ||= p.boostLevel > 0; turned = Math.max(turned, Math.abs(HR.U.wrapAngle(p.h - h0))); } }
+    check('player wreck: no steering / nitro while wrecked, back with full armour after', w && rs && p.hp === 1 && !boosted && turned < 0.05, `boost ${boosted} turned ${turned.toFixed(3)}`);
+    const s0 = p.speed; step(r, 1); check('player accelerates again after respawning', p.speed > s0, `${s0.toFixed(1)} → ${p.speed.toFixed(1)}`); }
+}
+// pickups placement
+for (const e of EVENTS) {
+  const t = new Track(trackOpts(e)), pk = layoutPickups(t, e.pickups, HR.U.rng(HR.U.hash(e.id + 'pk'))), n = (k) => pk.filter((p) => p.kind === k).length;
+  check(`${e.id}: red common > yellow > green, not all in the middle`, n('red') > n('yellow') && n('yellow') >= n('green') && n('green') >= 1 && pk.filter((p) => Math.abs(p.lat) > 3).length > pk.length * 0.3, `R${n('red')} Y${n('yellow')} G${n('green')} S${n('super')}`);
+  check(`${e.id}: weapon crates and repair kits on the route`, n('gun') >= 1 && n('repair') >= 1 && pk.every((p) => Math.abs(p.lat) < t.roadHalf), `guns ${n('gun')} repair ${n('repair')}`);
+}
+{
+  const key = 'solRush.save.v1', original = localStorage.getItem(key);
+  try {
+    localStorage.setItem(key, JSON.stringify({
+      credits: 4321, stars: { L1: 2 },
+      settings: { music: false, difficulty: 'hard', keyMap: { left: ['KeyJ'] } },
+    }));
+    const migrated = Save.load(), persisted = JSON.parse(localStorage.getItem(key));
+    check('legacy save migrates without losing progress or old volume settings',
+      migrated.saveVersion === 2 && migrated.credits === 4321 && migrated.stars.L1 === 2 && migrated.settings.vol.music === 0);
+    check('migration adds default keyboard and accessibility settings',
+      migrated.settings.keyMap.left[0] === 'KeyJ' && migrated.settings.keyMap.right.includes('ArrowRight') &&
+      migrated.settings.highContrast === false && migrated.settings.reducedMotion === false && migrated.settings.largeText === false);
+    check('migrated save version is persisted', persisted.saveVersion === 2);
+  } catch (error) {
+    check('legacy save migration executes', false, error.message);
+  } finally {
+    if (original == null) localStorage.removeItem(key);
+    else localStorage.setItem(key, original);
+    Save.load();
+  }
+}
+document.getElementById('out').innerHTML = `<p><b>${fails ? fails + ' FAILED' : 'ALL PASSED'}</b></p>` + res.map((r) => `<div class="${r.ok ? 'p' : 'f'}">${r.ok ? 'PASS' : 'FAIL'} ${r.name} <small>${r.extra}</small></div>`).join('');
+window.RESULTS = res; document.title = fails ? 'FAIL' : 'PASS';
+</script></body></html>

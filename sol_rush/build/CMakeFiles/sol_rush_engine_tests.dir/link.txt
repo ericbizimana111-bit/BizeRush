@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -DNDEBUG -Wl,--dependency-file=CMakeFiles/sol_rush_engine_tests.dir/link.d CMakeFiles/sol_rush_engine_tests.dir/native/tests.cpp.o -o sol_rush_engine_tests

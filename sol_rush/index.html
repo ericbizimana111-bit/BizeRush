@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>SOL RUSH — Grand Prix</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:,">
+<script type="importmap">
+{ "imports": { "three": "./lib/three.module.min.js", "three/addons/": "./lib/addons/" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="ui">
+  <!-- chrome -->
+  <div id="padStatus" class="none"></div>
+  <div id="toast"></div>
+  <div id="fps"></div>
+  <div id="achPop"></div>
+
+  <!-- boot screens -->
+  <div id="loading" class="screen show">
+    <div class="logo big"><b>SOL</b><span>RUSH</span></div>
+    <div class="tag small">GRAND PRIX</div>
+    <div class="loadbar" role="progressbar" aria-label="Loading car models" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="loadFill"></i></div>
+    <div id="loadTxt" class="small dim" aria-live="polite">loading…</div>
+    <div class="spinner"></div>
+  </div>
+  <div id="building" class="screen">
+    <div class="logo"><b>SOL</b><span>RUSH</span></div>
+    <div class="tag small">GRAND PRIX</div>
+    <div class="spinner"></div>
+    <div id="buildTxt" class="small dim" style="margin-top:12px">building the track…</div>
+  </div>
+
+  <!-- title -->
+  <div id="title" class="screen side">
+    <div class="menu">
+      <div class="logo big"><b>SOL</b><span>RUSH</span></div>
+      <div class="tag">GRAND PRIX</div>
+      <button id="btnStart" class="btn primary">START</button>
+      <button id="btnJoy" class="btn">CONNECT USB JOYSTICK</button>
+      <div class="menu-hint">↑ ↓ NAVIGATE <span>ENTER / A SELECT</span></div>
+    </div>
+  </div>
+
+  <!-- main menu -->
+  <div id="menu" class="screen side">
+    <div class="topbar">
+      <div class="chip"><em>CR</em><span id="mCredits">0</span></div>
+      <div class="chip"><em>★</em><span id="mStars">0</span></div>
+      <div class="chip"><em>DIFF</em><span id="mDiff">&nbsp;</span></div>
+    </div>
+    <div class="menu">
+      <div class="logo"><b>SOL</b><span>RUSH</span></div>
+      <button id="SELECT LEVEL" class="btn primary">SELECT LEVEL</button>
+      <button id="GARAGE" class="btn">GARAGE</button>
+      <button id="mTut" class="btn">HOW TO PLAY</button>
+      <button id="RECORDS" class="btn">RECORDS</button>
+      <button id="SETTINGS" class="btn">SETTINGS</button>
+      <div class="menu-hint">↑ ↓ NAVIGATE <span>ENTER / A SELECT</span></div>
+    </div>
+  </div>
+
+  <!-- level select -->
+  <div id="events" class="screen">
+    <div class="panel wide">
+      <div class="topbar" style="position:static;margin:-8px 0 10px -6px">
+        <button id="evBack" class="btn back">◄ BACK</button>
+        <div class="chip"><em>MODE</em><span id="evMode">CAREER</span></div>
+        <div class="chip"><em>CR</em><span id="evCredits">0</span></div>
+      </div>
+      <h2>LEVELS</h2>
+      <div id="eventGrid" class="levels"></div>
+    </div>
+  </div>
+
+  <!-- level brief -->
+  <div id="brief" class="screen side">
+    <div class="panel narrow">
+      <button id="bBack" class="btn back">◄ BACK</button>
+      <div class="lvnum" id="bLv">LEVEL 01</div>
+      <h2 id="bName">—</h2>
+      <div class="small dim" id="bLoc">—</div>
+      <div class="modes">
+        <button id="bRace" class="btn on">RACE</button>
+        <button id="bTT" class="btn">TIME TRIAL</button>
+      </div>
+      <ul class="goals" id="bGoals"></ul>
+      <button id="bGo" class="btn primary">START RACING</button>
+    </div>
+  </div>
+
+  <!-- garage -->
+  <div id="garage" class="screen side">
+    <div class="panel garage">
+      <div class="topbar">
+        <button id="gBack" class="btn back">◄ BACK</button>
+        <button id="gPrev" class="btn arrow">◄</button>
+        <h2 id="gName">—</h2>
+        <button id="gNext" class="btn arrow">►</button>
+      </div>
+      <div class="gtop">
+        <span class="cls" id="gCls">S1</span>
+        <span class="pi" id="gPi">PI 700</span>
+        <span class="small dim" id="gDesc"></span>
+      </div>
+      <div id="gStats"></div>
+      <h3 class="sub">PAINT</h3>
+      <div id="gPaints"></div>
+      <button id="gAct" class="btn primary">SELECT</button>
+    </div>
+  </div>
+
+  <!-- settings -->
+  <div id="settings" class="screen">
+    <div class="panel wide" style="width:min(560px,96vw)">
+      <div class="topbar" style="position:static;margin:-8px 0 10px -6px">
+        <button id="sBack" class="btn back">◄ BACK</button>
+        <div class="chip"><em>AUDIO</em><span id="sAudio">—</span></div>
+      </div>
+      <h2>SETTINGS</h2>
+      <div class="vol" data-k="music">
+        <span>MUSIC</span>
+        <button class="btn sm" data-d="-1">−</button>
+        <i><b id="vMusic" style="width:60%"></b></i>
+        <em id="eMusic">60%</em>
+        <button class="btn sm" data-d="1">+</button>
+      </div>
+      <div class="vol" data-k="sfx">
+        <span>EFFECTS</span>
+        <button class="btn sm" data-d="-1">−</button>
+        <i><b id="vSfx" style="width:90%"></b></i>
+        <em id="eSfx">90%</em>
+        <button class="btn sm" data-d="1">+</button>
+      </div>
+      <div class="vol" data-k="engine">
+        <span>ENGINE</span>
+        <button class="btn sm" data-d="-1">−</button>
+        <i><b id="vEngine" style="width:80%"></b></i>
+        <em id="eEngine">80%</em>
+        <button class="btn sm" data-d="1">+</button>
+      </div>
+      <h3 class="sub">CONTROLS</h3>
+      <button id="sKeys" class="btn">KEYBOARD GAS: ARROWS</button>
+      <button id="sPadThr" class="btn">CONTROLLER GAS: RT TRIGGER</button>
+      <button id="sRumble" class="btn">VIBRATION: ON</button>
+      <div class="vol" data-k="dead">
+        <span>STICK DEAD ZONE</span>
+        <button class="btn sm" data-d="-1">−</button>
+        <i><b id="vDead" style="width:15%"></b></i>
+        <em id="eDead">15%</em>
+        <button class="btn sm" data-d="1">+</button>
+      </div>
+      <h3 class="sub">KEYBOARD</h3>
+      <div id="keyBindings" class="keybindings"></div>
+      <h3 class="sub">ACCESSIBILITY</h3>
+      <button id="sHighContrast" class="btn">HIGH CONTRAST: OFF</button>
+      <button id="sReducedMotion" class="btn">REDUCED MOTION: OFF</button>
+      <button id="sLargeText" class="btn">LARGE TEXT: OFF</button>
+      <h3 class="sub">GAME</h3>
+      <button id="sDiff" class="btn">DIFFICULTY: NORMAL</button>
+      <button id="sWeapons" class="btn">WEAPONS: ON</button>
+      <button id="sStation" class="btn">RACE MUSIC: AUTO</button>
+      <button id="sUnits" class="btn">UNITS: KM/H</button>
+      <button id="sQuality" class="btn">QUALITY: AUTO</button>
+      <button id="sFps" class="btn">SHOW FPS: OFF</button>
+      <button id="sReset" class="btn danger">RESET PROGRESS</button>
+    </div>
+  </div>
+
+  <!-- records -->
+  <div id="records" class="screen">
+    <div class="panel wide">
+      <div class="topbar" style="position:static;margin:-8px 0 10px -6px">
+        <button id="recBack" class="btn back">◄ BACK</button>
+      </div>
+      <h2>CAREER</h2>
+      <div class="career" id="recCareer"></div>
+      <h3 class="sub">RESULTS</h3>
+      <div class="rectable" id="recTable"><span class="h">LEVEL</span><span class="h">BEST</span><span class="h">MEDAL</span><span class="h lap">LB</span><span class="h">STARS</span></div>
+      <h3 class="sub">ACHIEVEMENTS</h3>
+      <div class="achlist" id="achList"></div>
+    </div>
+  </div>
+
+  <!-- pause -->
+  <div id="pause" class="modal">
+    <div class="panel narrow">
+      <h2>PAUSED</h2>
+      <div class="small dim" id="pInfo" style="margin:-4px 0 10px"></div>
+      <button id="pResume" class="btn primary">RESUME</button>
+      <button id="pRestart" class="btn">RESTART RACE</button>
+      <button id="pQuit" class="btn">QUIT TO MENU</button>
+    </div>
+  </div>
+
+  <!-- results -->
+  <div id="results" class="modal">
+    <div class="panel results">
+      <div class="rhead">
+        <div class="medal" id="rMedal" data-n="1"></div>
+        <div>
+          <div class="brand small">FINISH</div>
+          <h2 id="rTitle">—</h2>
+        </div>
+      </div>
+      <div id="rOrder"></div>
+      <div id="rStats"></div>
+      <div id="rUnlock"></div>
+      <div id="rAch"></div>
+      <div id="rLines"></div>
+      <div id="rTotal"></div>
+      <div class="row">
+        <button id="rRetry" class="btn">RETRY</button>
+        <button id="rNext" class="btn primary">CONTINUE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- tutorial -->
+  <div id="tutorial" class="modal">
+    <div class="panel tut">
+      <h2 id="tTitle">—</h2>
+      <div class="tsteps" id="tSteps"></div>
+      <div class="small" id="tText"></div>
+      <div class="tvis" id="tVis"></div>
+      <div class="tprog"><i id="tProg"></i></div>
+      <div class="small" id="tHint"></div>
+      <div class="row" style="margin-top:12px">
+        <button id="tSkip" class="btn">SKIP</button>
+        <button id="tNext" class="btn primary">NEXT</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- USB joystick setup / connect -->
+  <div id="joyCal" class="modal">
+    <div class="panel narrow">
+      <h2>USB JOYSTICK</h2>
+      <div class="jctext" id="jcText">—</div>
+      <div class="jcbar loadbar"><i id="jcFill"></i></div>
+      <div class="mono dim" id="jcStatus"></div>
+      <div class="row" style="margin-top:10px">
+        <button id="jBack" class="btn">BACK</button>
+        <button id="jSkip" class="btn">SKIP STEP</button>
+        <button id="jCal" class="btn primary">START SETUP</button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- fatal runtime errors -->
+  <div id="crash" class="modal" role="alertdialog" aria-modal="true" aria-labelledby="crashTitle" aria-describedby="crashMessage">
+    <div class="panel narrow">
+      <h2 id="crashTitle">GAME ERROR</h2>
+      <p class="small" id="crashMessage" aria-live="assertive">Something went wrong.</p>
+      <div class="row">
+        <button id="crashDismiss" class="btn">DISMISS</button>
+        <button id="crashReload" class="btn primary">RELOAD GAME</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- race HUD -->
+  <div id="hud" class="screen hud">
+    <div class="tl">
+      <div id="hLevel">SOL RUSH</div>
+      <div id="hEvent">—</div>
+      <div id="hTime">0:00.00</div>
+      <div id="hDelta"></div>
+      <div id="hLapT"></div>
+      <div id="hGap"></div>
+    </div>
+    <div class="tc">
+      <div id="hCpDist"></div>
+      <div id="hCpLbl"></div>
+      <div id="hLap"></div>
+    </div>
+    <div class="tr">
+      <div id="hPosBox"><div id="hPos">1<small>/3</small></div><div id="hPosOrd">3RD</div></div>
+      <div id="hTrialBox"><div class="lbl">PB</div><div id="hTrialBest">—</div></div>
+    </div>
+    <div id="intro">
+      <div class="ilv" id="iLv"></div>
+      <div class="iname" id="iName"></div>
+      <div class="iloc" id="iLoc"></div>
+    </div>
+    <div id="marker"><div class="mtxt" id="mTxt"></div><div class="mlbl" id="mLbl"></div><div class="mline"></div></div>
+    <canvas id="mini" width="180" height="180"></canvas>
+    <div id="speedo">
+      <svg viewBox="0 0 220 220">
+        <path id="rpmBg" class="arcbg"></path>
+        <path id="rpmRed" class="arcred"></path>
+        <path id="rpmArc" class="arc"></path>
+        <path id="nitroBg" class="nbg"></path>
+        <path id="nitroArc" class="narc"></path>
+      </svg>
+      <div class="gear"><span id="hGear">N</span></div>
+      <div class="spd"><span id="hSpeed">000</span><em id="hUnit">KM/H</em></div>
+      <span class="nlbl">NITRO</span>
+      <div class="ring" id="beat"></div>
+    </div>
+    <div id="nitroMeter">
+      <div class="nm-top"><span>NITRO</span><b id="nPct">0%</b></div>
+      <div class="nm-bar"><i id="nFill"></i><u id="nGain"></u></div>
+    </div>
+    <div id="power">
+      <span class="pw-lbl">POWER-UP</span>
+      <b id="pwTxt">NITRO READY</b>
+      <div class="pw-bar"><i id="pwFill"></i></div>
+    </div>
+    <div id="armour">
+      <div class="ar-top"><b>ARMOUR</b><em id="arPct">100%</em></div>
+      <div class="ar-bar"><i id="arFill"></i><u id="arLoss"></u></div>
+    </div>
+    <div id="weapon">
+      <svg class="wp-ico" viewBox="0 0 110 36"><rect x="2" y="14" width="70" height="8" rx="3"/><rect x="8" y="8" width="46" height="6" rx="3"/><circle cx="80" cy="18" r="7"/><rect x="60" y="24" width="16" height="8" rx="2"/></svg>
+      <div class="wp-txt"><em>AMMO</em><b id="wpAmmo">0</b></div>
+      <div class="wp-bar"><i id="wpFill"></i></div>
+    </div>
+    <div id="lock"><i></i><span>LOCKED</span></div>
+    <div id="dmg"></div>
+    <div id="wasted"><b>WRECKED</b><span id="wastedBy"></span><em id="wastedT"></em></div>
+    <div id="wrong">WRONG WAY</div>
+    <div id="keys"></div>
+    <div id="tags"><div class="ctag you" id="tagYou">YOU<i></i></div><div class="ctag" id="tagR1"></div><div class="ctag" id="tagR2"></div></div>
+    <div id="touch">
+      <div class="pad l">
+        <button class="tb" id="tLeft">◀</button>
+        <button class="tb" id="tRight">▶</button>
+      </div>
+      <div class="pad r">
+        <button class="tb" id="tDrift">DRIFT</button>
+        <button class="tb" id="tBrake">BRAKE</button>
+        <button class="tb nitro" id="tNitro" data-boost="0">NITRO<span class="ring" id="tBeat"></span></button>
+      </div>
+    </div>
+    <div id="hDrift"></div>
+    <button class="btn pausebtn" id="btnPause">❚❚</button>
+    <div id="pops"></div>
+    <div id="big"></div>
+    <div id="radio"><em>SOL RUSH FM</em><span id="radioTxt"></span></div>
+    <div id="tip"></div>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+Notes for raylib
+
+ examples/ folder has been removed from debian packaging as they are not built
+ by the library.
+
+ src/external/glfw/ folder has also been removed since libglfw-3-dev in debian
+ already provides the library necessary for raylib.
+
+ -- Aryan Karamtoth <spaciouscoder78@disroot.org>  Mon, 13 Apr 2026 07:58:25 +0530
